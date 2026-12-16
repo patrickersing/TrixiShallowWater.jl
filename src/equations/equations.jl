@@ -5,11 +5,28 @@
 @muladd begin
 #! format: noindent
 
-####################################################################################################
-# Include files with actual implementations for different systems of equations. 
+# Struct used for multiple dispatch on boundary conditions that set the water height at the boundary.
+struct BoundaryConditionWaterHeight{F <: Function}
+    h_boundary::F
+end
 
-include("shallow_water_wet_dry_1d.jl")
-include("shallow_water_wet_dry_2d.jl")
+# Struct used for multiple dispatch on boundary conditions that set the momentum at the boundary.
+struct BoundaryConditionMomentum{F <: Function}
+    hv_boundary::F
+end
+
+####################################################################################################
+# Include files with actual implementations for different systems of equations.
+
+include("shallow_water_quasi_1d.jl")
+
+include("infiltration_models.jl")
+include("shallow_water_1d.jl")
+include("shallow_water_2d.jl")
+
+include("sediment_closure_models.jl")
+include("shallow_water_exner_1d.jl")
+include("shallow_water_exner_2d.jl")
 
 include("shallow_water_two_layer_1d.jl")
 include("shallow_water_two_layer_2d.jl")
@@ -46,6 +63,39 @@ Retrieve the number of layers from an equation instance of the `AbstractShallowW
                                                                                     }
     NLAYERS
 end
+
+abstract type AbstractMomentEquations{NDIMS, NVARS, NMOMENTS} <:
+              Trixi.AbstractEquations{NDIMS, NVARS} end
+# Include routines to compute the moment matrices
+include("moment_matrices.jl")
+
+include("shallow_water_linearized_moments_1d.jl")
+include("shallow_water_moments_1d.jl")
+
+"""
+    eachmoment(equations::AbstractMomentEquations)
+
+Return an iterator over the indices that specify the location in relevant data structures
+for the moments in `AbstractMomentEquations`.
+"""
+@inline function eachmoment(equations::AbstractMomentEquations)
+    Base.OneTo(nmoments(equations))
+end
+
+"""
+    nmoments(equations::AbstractMomentEquations)
+
+Retrieve the number of moments from an equation instance of the `AbstractMomentEquations`.
+"""
+@inline function nmoments(::AbstractMomentEquations{NDIMS, NVARS, NMOMENTS}) where {
+                                                                                    NDIMS,
+                                                                                    NVARS,
+                                                                                    NMOMENTS
+                                                                                    }
+    NMOMENTS
+end
+
+include("hyperbolic_sainte_marie_1d.jl")
 
 # TODO: Add suitable default thresholds for Float32
 # Provide default thresholds dependent on number format (Currently default thresholds are only provided

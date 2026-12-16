@@ -1,12 +1,12 @@
 
-using OrdinaryDiffEq
+using OrdinaryDiffEqSSPRK
 using Trixi
 using TrixiShallowWater
 
 ###############################################################################
 # Semidiscretization of the shallow water equations
 
-equations = SavageHutterEquations1D(gravity_constant = 9.812, ϵ=1.0 ,δ=40.0/180*pi, φ=40.0/180*pi)
+equations = SavageHutterEquations1D(gravity = 9.812, ϵ=1.0 ,δ=40.0/180*pi, φ=40.0/180*pi)
 
 
 function initial_condition_dam_break(x, t, equations::SavageHutterEquations1D)
@@ -55,7 +55,6 @@ coordinates_max = 36.0
 
 mesh = TreeMesh(coordinates_min, coordinates_max,
                 initial_refinement_level = 6,
-                n_cells_max = 10_000,
                 periodicity = false)
 
 # create the semi discretization object
@@ -88,7 +87,7 @@ stage_limiter! = PositivityPreservingLimiterShallowWater(variables = (Trixi.wate
 ###############################################################################
 # run the simulation
 
-sol = solve(ode, SSPRK43(stage_limiter!); dt=1.0,
+sol = solve(ode, SSPRK43(stage_limiter! = stage_limiter!); dt=1.0,
             ode_default_options()..., callback = callbacks, adaptive=false);
 
 summary_callback() # print the timer summary

@@ -1,12 +1,12 @@
 
-using OrdinaryDiffEq
+using OrdinaryDiffEqSSPRK
 using Trixi
 using TrixiShallowWater
 
 ###############################################################################
 # Semidiscretization of the shallow water equations
 
-equations = SavageHutterEquations2D(gravity_constant = 9.812, ϵ=1.0 ,δ=30.0/180*pi, φ=30.0/180*pi, threshold_limiter = 1e-6)
+equations = SavageHutterEquations2D(gravity = 9.812, ϵ=1.0 ,δ=30.0/180*pi, φ=30.0/180*pi, threshold_limiter = 1e-6)
 
 function gradient_callback(u_ode, integrator, semi, t)
     u = Trixi.wrap_array(u_ode, semi)   # Create array from vector of ODE solution
@@ -93,7 +93,6 @@ coordinates_max = (30.0, 15.0)
 
 mesh = TreeMesh(coordinates_min, coordinates_max,
                 initial_refinement_level = 6,
-                n_cells_max = 100_000,
                 periodicity = false)
 
 # create the semi discretization object
@@ -131,7 +130,7 @@ end
 ###############################################################################
 # run the simulation
 
-sol = solve(ode, SSPRK43(stage_callbacks); dt=0.0001,
+sol = solve(ode, SSPRK43(stage_limiter! = stage_callbacks); dt=0.0001,
             ode_default_options()..., callback = callbacks, adaptive=false);
 
 summary_callback() # print the timer summary

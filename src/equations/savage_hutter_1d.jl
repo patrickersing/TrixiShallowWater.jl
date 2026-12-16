@@ -40,16 +40,16 @@ struct SavageHutterEquations1D{RealT <: Real} <:
     threshold_partially_wet::RealT
 end
 
-# Allow for flexibility to set the gravitational constant within an elixir depending on the
-# application where `gravity_constant=1.0` or `gravity_constant=9.81` are common values.
+# Allow for flexibility to set the gravitational acceleration within an elixir depending on the
+# application where `gravity=1.0` or `gravity=9.81` are common values.
 # The reference total water height H0 defaults to 0.0 but is used for the "lake-at-rest"
 # well-balancedness test cases.
 # Strict default values for thresholds that performed well in many numerical experiments
-function SavageHutterEquations1D(; gravity_constant, H0 = zero(gravity_constant), ϵ, φ, δ,
+function SavageHutterEquations1D(; gravity, H0 = zero(gravity), ϵ, φ, δ,
                                        threshold_limiter = nothing,
                                        threshold_wet = nothing,
                                        threshold_partially_wet = nothing)
-    T = promote_type(typeof(gravity_constant), typeof(H0), typeof(ϵ), typeof(φ), typeof(δ))
+    T = promote_type(typeof(gravity), typeof(H0), typeof(ϵ), typeof(φ), typeof(δ))
     if threshold_limiter === nothing
         threshold_limiter = 500 * eps(T)
     end
@@ -63,7 +63,7 @@ function SavageHutterEquations1D(; gravity_constant, H0 = zero(gravity_constant)
     # gravity constant and the total water height, we store an extra copy in 
     # `SavageHutterEquations1D` for convenience.
 
-    SavageHutterEquations1D(gravity_constant, H0, ϵ, φ, δ, threshold_limiter,
+    SavageHutterEquations1D(gravity, H0, ϵ, φ, δ, threshold_limiter,
                                   threshold_wet, threshold_partially_wet)
 end
 
@@ -216,7 +216,7 @@ end
     return max(abs(v_ll), abs(v_rr)) + max(c_ll, c_rr)
 end
 
-@inline function source_term_sh(u, x, t, equations)
+@inline function source_term_sh(u, x, t, equations::SavageHutterEquations1D)
     h, h_v, ζ, _ = u
 
     v = velocity(u, equations)
