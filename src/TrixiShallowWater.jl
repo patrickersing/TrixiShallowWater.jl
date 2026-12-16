@@ -44,7 +44,7 @@ export hydrostatic_reconstruction_chen_noelle, flux_nonconservative_chen_noelle,
        initial_condition_manufactured, source_terms_manufactured,
        FluxArtianoEtal, FluxNonConservativeArtianoEtal
 
-export source_term_sh
+export SourceTermSavageHutter
 
 export ManningFriction, MeyerPeterMueller, GrassModel, ShieldsStressModel,
        dissipation_roe, water_sediment_height

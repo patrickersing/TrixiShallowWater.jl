@@ -460,20 +460,9 @@ function limiter_shallow_water!(u, threshold::Real, variable,
 
     # "Safety" application of the wet/dry thresholds over all the DG nodes
     # on the current `element` after the limiting above in order to avoid dry nodes.
-    Trixi.@threaded for element in eachelement(dg, cache)
-        for j in eachnode(dg), i in eachnode(dg)
-            h, h_v1, h_v2, ζ, dv1, dv2 = get_node_vars(u, equations, dg, i, j, element)
-
-            if h <= threshold
-                h = threshold
-                h_v1 = zero(eltype(u))
-                h_v2 = zero(eltype(u))
-            end
-
-            set_node_vars!(u, SVector(h, h_v1, h_v2, ζ, dv1, dv2),
-                           equations, dg, i, j, element)
-        end
-    end
+    # Additionally, a velocity desingularization is applied to avoid numerical
+    # problems near dry states.
+    velocity_desingularization!(u, mesh, equations, dg, cache)
 
     return nothing
 end

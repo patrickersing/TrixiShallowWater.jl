@@ -37,16 +37,35 @@ function gradient_callback(u_ode, integrator, semi, t)
     return nothing
 end
 
-function initial_condition_dam_break(x, t, equations::SavageHutterEquations2D)
-    
-    ζ_0 = 35/180*pi
-    if x[1] < 17.5
-        ζ = ζ_0
-    elseif 17.5 < x[1] < 21.5
-        ζ = ζ_0 * (1 - (x[1] - 17.5) / 4)
+# Geometry of the avalanche track: an inclined plane with inclination angle `ζ_0` for x <= 17.5,
+# a linear transition zone for 17.5 < x < 21.5 and a horizontal run-out zone for x >= 21.5.
+# Returns the inclination angle `ζ` and the curvature `κ = -∂ζ/∂x` of the track.
+function track_geometry(x)
+    ζ_0 = 35 / 180 * pi
+    x_start = 17.5
+    x_end = 21.5
+
+    if x[1] <= x_start
+        return ζ_0, zero(ζ_0)
+    elseif x[1] < x_end
+        return ζ_0 * (1 - (x[1] - x_start) / (x_end - x_start)), ζ_0 / (x_end - x_start)
     else
-        ζ = 0.0
+        return zero(ζ_0), zero(ζ_0)
     end
+end
+
+# Granular mass released from a hemispherical cap with radius r_0 = 1.85 centered at
+# (x_0, y_0) = (4, 0), with ζ_0 = 35°, φ = δ = 30° and ϵ = 1, following Section 4.5 of
+# - Min Wang and Xiaohua Zhang (2022)
+#   A High-Order WENO Scheme Based on Different Numerical Fluxes for the Savage-Hutter Equations
+#   [DOI: 10.3390/math10091482](https://doi.org/10.3390/math10091482)
+# There, the domain in y-direction is [-7, 7]. The setup originally goes back to
+# - Yongqi Wang, Kolumban Hutter and Shiva P. Pudasaini (2004)
+#   The Savage-Hutter theory: A system of partial differential equations for avalanche flows of
+#   snow, debris, and mud
+#   ZAMM - Journal of Applied Mathematics and Mechanics 84(8), 507-527
+function initial_condition_dam_break(x, t, equations::SavageHutterEquations2D)
+    ζ, _ = track_geometry(x)
 
     if (x[1]-4)^2+x[2]^2 < 1.85^2
         h = sqrt(1.85^2 - (x[1]-4)^2 - x[2]^2)
@@ -69,8 +88,7 @@ boundary_condition = boundary_condition_slip_wall
 ###############################################################################
 # Get the DG approximation space
 
-volume_flux = flux_wintermeyer_etal
-surface_flux = FluxPlusDissipation(flux_wintermeyer_etal, DissipationLocalLaxFriedrichs(max_abs_speed_naive))
+surface_flux = FluxLaxFriedrichs(max_abs_speed_naive)
 
 basis = LobattoLegendreBasis(3)
 
@@ -79,9 +97,12 @@ indicator_sc = IndicatorHennemannGassnerShallowWater(equations, basis,
                                                      alpha_min = 0.001,
                                                      alpha_smooth = true,
                                                      variable = waterheight_pressure)
-volume_integral = VolumeIntegralShockCapturingHG(indicator_sc;
-                                                 volume_flux_dg = volume_flux,
-                                                 volume_flux_fv = surface_flux)
+# The Savage-Hutter equations are not entropy-conservative with a two-point flux, so we use the
+# weak form volume integral blended with a finite volume method instead of flux differencing
+volume_integral = VolumeIntegralShockCapturingHGType(indicator_sc;
+                                                     volume_integral_default = VolumeIntegralWeakForm(),
+                                                     volume_integral_blend_high_order = VolumeIntegralWeakForm(),
+                                                     volume_integral_blend_low_order = VolumeIntegralPureLGLFiniteVolume(surface_flux))
 
 solver = DGSEM(basis, surface_flux, volume_integral)
 
@@ -96,7 +117,7 @@ mesh = TreeMesh(coordinates_min, coordinates_max,
                 periodicity = false)
 
 # create the semi discretization object
-semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver, boundary_conditions = boundary_condition, source_terms = source_term_sh)
+semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver, boundary_conditions = boundary_condition, source_terms = SourceTermSavageHutter(x -> track_geometry(x)[2]))
 
 ###############################################################################
 # ODE solvers, callbacks etc.

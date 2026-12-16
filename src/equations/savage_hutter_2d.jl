@@ -17,7 +17,81 @@
 =#
 
 @doc raw"""
-    SavageHutterEquations2D
+    SavageHutterEquations2D(; gravity, H0 = zero(gravity), ϵ, φ, δ,
+                            threshold_limiter = nothing, threshold_wet = nothing,
+                            threshold_partially_wet = nothing,
+                            threshold_desingularization = nothing)
+
+Savage-Hutter equations for the gravity-driven flow of cohesionless granular avalanches
+in two space dimensions. In the dimensionless, conservative form of Li and Zhang (2019)
+the equations are given by
+```math
+\begin{aligned}
+  \frac{\partial h}{\partial t} + \frac{\partial}{\partial x}(h v_1)
+  + \frac{\partial}{\partial y}(h v_2) &= 0 \\
+  \frac{\partial}{\partial t}(h v_1) + \frac{\partial}{\partial x}\left(h v_1^2 + \frac{\beta_x}{2}h^2\right)
+  + \frac{\partial}{\partial y}(h v_1 v_2) &= h s_x \\
+  \frac{\partial}{\partial t}(h v_2) + \frac{\partial}{\partial x}(h v_1 v_2)
+  + \frac{\partial}{\partial y}\left(h v_2^2 + \frac{\beta_y}{2}h^2\right) &= h s_y
+\end{aligned}
+```
+with ``\beta_{x} = \epsilon \cos\zeta K_{x}`` and ``\beta_{y} = \epsilon \cos\zeta K_{y}``.
+The unknown quantities are the avalanche thickness ``h`` (measured normal to the bed) and the
+downslope and cross-slope velocities ``v_1`` and ``v_2``. The downslope coordinate ``x`` is the
+arc length along the avalanche track, ``\zeta(x)`` is the local inclination angle of the track,
+``\kappa = -\partial \zeta / \partial x`` its curvature and ``\epsilon`` the aspect ratio of the
+characteristic thickness to the characteristic length of the avalanche. The source terms read
+```math
+\begin{aligned}
+  s_x &= \sin\zeta - \frac{v_1}{\|\boldsymbol{v}\|} \tan\delta \max\left(0, \cos\zeta + \kappa v_1^2\right), \\
+  s_y &= - \frac{v_2}{\|\boldsymbol{v}\|} \tan\delta \max\left(0, \cos\zeta + \kappa v_1^2\right).
+\end{aligned}
+```
+
+The granular material is modeled as a Mohr-Coulomb material with internal friction angle ``\varphi``
+and basal friction angle ``\delta``. The earth pressure coefficients switch between an
+active (expanding flow) and a passive (contracting flow) state in each direction
+```math
+\begin{aligned}
+  K_{x} &= \begin{cases}
+    K_{x,act}, & \partial v_1 / \partial x \ge 0, \\
+    K_{x,pass}, & \partial v_1 / \partial x < 0,
+  \end{cases}
+  &K_{x,act/pass} &= 2 \sec^2\varphi \left(1 \mp \sqrt{1 - \cos^2\varphi \sec^2\delta}\right) - 1, \\
+  K_{y} &= \begin{cases}
+    K_{y,act}, & \partial v_2 / \partial y \ge 0, \\
+    K_{y,pass}, & \partial v_2 / \partial y < 0,
+  \end{cases}
+  &K_{y,act/pass} &= \frac{1}{2}\left(K_x + 1 \mp \sqrt{(K_x - 1)^2 + 4 \tan^2\delta}\right).
+\end{aligned}
+```
+
+In addition to the unknowns, the inclination angle ``\zeta`` and the velocity gradients
+``\partial v_1 / \partial x`` and ``\partial v_2 / \partial y`` are stored as auxiliary variables
+in the solution vector `u`. These variables have no flux and are not limited. The velocity gradients
+must be updated by the user, e.g., in a stage callback, to select the correct earth pressure
+coefficients. The source terms are provided by [`SourceTermSavageHutter`](@ref), which takes
+the curvature ``\kappa(x)`` of the avalanche track as a function.
+
+The thresholds `threshold_limiter`, `threshold_wet`, `threshold_partially_wet` and
+`threshold_desingularization` have the same meaning as for the [`ShallowWaterEquations2D`](@ref).
+In particular, [`PositivityPreservingLimiterShallowWater`](@ref) applies a velocity desingularization
+after limiting the avalanche thickness. For `Float64` no threshold needs to be passed. For other
+number formats `threshold_partially_wet` and `threshold_desingularization` must be provided.
+
+!!! warning "Experimental code"
+    This is an experimental feature and may change in future releases.
+
+References for the Savage-Hutter equations and the notation used here:
+- Stuart B. Savage, Kolumban Hutter (1989)
+  The motion of a finite mass of granular material down a rough incline
+  [DOI: 10.1017/S0022112089000340](https://doi.org/10.1017/S0022112089000340)
+- J. M. N. T. Gray, M. Wieland, K. Hutter (1999)
+  Gravity-driven free surface flow of granular avalanches over complex basal topography
+  [DOI: 10.1098/rspa.1999.0383](https://doi.org/10.1098/rspa.1999.0383)
+- Ruo Li, Xiaohua Zhang (2019)
+  A finite volume scheme for Savage-Hutter equations on unstructured grids
+  [arXiv: 1906.02937](https://arxiv.org/abs/1906.02937)
 """
 struct SavageHutterEquations2D{RealT <: Real} <:
        Trixi.AbstractShallowWaterEquations{2, 6}
@@ -38,6 +112,9 @@ struct SavageHutterEquations2D{RealT <: Real} <:
     # to define "partially wet" elements. Those elements are calculated with a pure FV method to 
     # ensure well-balancedness. Default in double precision is 1e-4. 
     threshold_partially_wet::RealT
+    # `threshold_desingularization` used in the velocity desingularization procedure, to avoid
+    # division by small numbers. Default in double precision is 1e-10.
+    threshold_desingularization::RealT
 end
 
 # Allow for flexibility to set the gravitational acceleration within an elixir depending on the
@@ -48,7 +125,8 @@ end
 function SavageHutterEquations2D(; gravity, H0 = zero(gravity), ϵ, φ, δ,
                                        threshold_limiter = nothing,
                                        threshold_wet = nothing,
-                                       threshold_partially_wet = nothing)
+                                       threshold_partially_wet = nothing,
+                                       threshold_desingularization = nothing)
     T = promote_type(typeof(gravity), typeof(H0), typeof(ϵ), typeof(φ), typeof(δ))
     if threshold_limiter === nothing
         threshold_limiter = 500 * eps(T)
@@ -59,12 +137,16 @@ function SavageHutterEquations2D(; gravity, H0 = zero(gravity), ϵ, φ, δ,
     if threshold_partially_wet === nothing
         threshold_partially_wet = default_threshold_partially_wet(T)
     end
+    if threshold_desingularization === nothing
+        threshold_desingularization = default_threshold_desingularization(T)
+    end
     # Construct the standard SWE for dispatch. Even though the `basic_swe` already store the 
     # gravity constant and the total water height, we store an extra copy in 
     # `SavageHutterEquations2D` for convenience.
 
     SavageHutterEquations2D(gravity, H0, ϵ, φ, δ, threshold_limiter,
-                                  threshold_wet, threshold_partially_wet)
+                                  threshold_wet, threshold_partially_wet,
+                                  threshold_desingularization)
 end
 
 Trixi.have_nonconservative_terms(::SavageHutterEquations2D) = False()
@@ -115,69 +197,55 @@ For details see Section 9.2.5 of the book:
     return flux
 end
 
-# Calculate 1D flux for a single point
-# Note, the bottom topography has no flux
-# @inline function Trixi.flux(u, orientation::Integer,
-#                             equations::SavageHutterEquations2D)
-#     return Trixi.flux(u, orientation,
-#                       equations.basic_swe)
-# end
-
-# Maybe assume smooth bottom topography to avoid computing the curvature term b_xx
-
-
-
-@inline function Trixi.flux_wintermeyer_etal(u_ll, u_rr, orientation::Integer,
-                                           equations::SavageHutterEquations2D)
-    # Unpack left and right state
-    h_ll, h_v1_ll, h_v2_ll, ζ_ll, dv1_ll, dv2_ll = u_ll
-    h_rr, h_v1_rr, h_v2_rr, ζ_rr, dv1_rr, dv2_rr = u_rr
-
-
-    # active and passive earth pressure coefficients (depending the flow is contracting or expanding)
-    # TODO: This sometimes throws negative values even though it should be zero!
-    if (0.5 * (dv1_ll + dv1_rr) >= 0)
-        K1 = 2 * sec(equations.φ)^2 * (1 - √(max(0.0, 1 - cos(equations.φ)^2 * sec(equations.δ)^2))) - 1
+# Active and passive earth pressure coefficient in x-direction, depending on whether the flow
+# is expanding (`dv1 >= 0`) or contracting (`dv1 < 0`)
+@inline function earth_pressure_coefficient_x(dv1, equations::SavageHutterEquations2D)
+    (; φ, δ) = equations
+    # TODO: The argument of the square root sometimes becomes slightly negative
+    # even though it should be zero!
+    root = sqrt(max(0, 1 - cos(φ)^2 * sec(δ)^2))
+    if dv1 >= 0
+        return 2 * sec(φ)^2 * (1 - root) - 1
     else
-        K1 = 2 * sec(equations.φ)^2 * (1 + √(max(0.0, 1 - cos(equations.φ)^2 * sec(equations.δ)^2))) - 1
+        return 2 * sec(φ)^2 * (1 + root) - 1
     end
-
-    if (0.5 * (dv2_ll + dv2_rr) >= 0)
-        K2 = 0.5 * (K1 + 1.0 - sqrt((K1 - 1)^2 + 4 * tan(equations.δ)^2))
-    else
-        K2 = 0.5 * (K1 + 1.0 + √((K1 - 1)^2 + 4 * tan(equations.δ)^2))
-    end
-
-
-    β1 = equations.ϵ * cos((ζ_ll + ζ_rr)/2) * K1
-    β2 = equations.ϵ * cos((ζ_ll + ζ_rr)/2) * K2  
-
-    # It is a bit unclear how this should be evaluated correctly, so for now we just do this simple average
-    p1_avg = 0.5 * β1 * h_ll * h_rr
-    p2_avg = 0.5 * β2 * h_ll * h_rr
-
-    # Get the velocities on either side
-    v1_ll, v2_ll = velocity(u_ll, equations)
-    v1_rr, v2_rr = velocity(u_rr, equations)
-
-    # Average each factor of products in flux
-    v1_avg = 0.5 * (v1_ll + v1_rr)
-    v2_avg = 0.5 * (v2_ll + v2_rr)
-
-    # Calculate fluxes depending on orientation
-    if orientation == 1
-        f1 = 0.5 * (h_v1_ll + h_v1_rr)
-        f2 = f1 * v1_avg + p1_avg
-        f3 = f1 * v2_avg
-    else
-        f1 = 0.5 * (h_v2_ll + h_v2_rr)
-        f2 = f1 * v1_avg
-        f3 = f1 * v2_avg + p2_avg
-    end
-
-    return SVector(f1, f2, f3, 0, 0, 0)
 end
 
+# Active and passive earth pressure coefficient in y-direction, depending on the coefficient
+# `K1` in x-direction and whether the flow is expanding (`dv2 >= 0`) or contracting (`dv2 < 0`)
+@inline function earth_pressure_coefficient_y(K1, dv2, equations::SavageHutterEquations2D)
+    root = sqrt((K1 - 1)^2 + 4 * tan(equations.δ)^2)
+    if dv2 >= 0
+        return 0.5f0 * (K1 + 1 - root)
+    else
+        return 0.5f0 * (K1 + 1 + root)
+    end
+end
+
+# Calculate 2D flux for a single point
+# Note, the auxiliary variables `ζ`, `dv1` and `dv2` have no flux
+@inline function Trixi.flux(u, orientation::Integer, equations::SavageHutterEquations2D)
+    h, h_v1, h_v2, ζ, dv1, dv2 = u
+    v1, v2 = velocity(u, equations)
+
+    if orientation == 1
+        K1 = earth_pressure_coefficient_x(dv1, equations)
+        β1 = equations.ϵ * cos(ζ) * K1
+        f1 = h_v1
+        f2 = h_v1 * v1 + 0.5f0 * β1 * h^2
+        f3 = h_v1 * v2
+    else
+        K1 = earth_pressure_coefficient_x(dv1, equations)
+        K2 = earth_pressure_coefficient_y(K1, dv2, equations)
+        β2 = equations.ϵ * cos(ζ) * K2
+        f1 = h_v2
+        f2 = h_v2 * v1
+        f3 = h_v2 * v2 + 0.5f0 * β2 * h^2
+    end
+
+    z = zero(eltype(u))
+    return SVector(f1, f2, f3, z, z, z)
+end
 
 # Specialized `DissipationLocalLaxFriedrichs` to avoid spurious dissipation in the bottom topography
 @inline function (dissipation::DissipationLocalLaxFriedrichs)(u_ll, u_rr,
@@ -197,17 +265,8 @@ end
     dv1 = u[5]
     dv2 = u[6]
 
-    if dv1 >= 0
-        K1 = 2 * sec(equations.φ)^2 * (1 - √(max(0.0, 1 - cos(equations.φ)^2 * sec(equations.δ)^2))) - 1
-    else
-        K1 = 2 * sec(equations.φ)^2 * (1 + √(max(0.0, 1 - cos(equations.φ)^2 * sec(equations.δ)^2))) - 1
-    end
-
-    if dv2 >= 0
-        K2 = 0.5 * (K1 + 1.0 - √((K1 - 1)^2 + 4 * tan(equations.δ)^2))
-    else
-        K2 = 0.5 * (K1 + 1.0 + √((K1 - 1)^2 + 4 * tan(equations.δ)^2))
-    end
+    K1 = earth_pressure_coefficient_x(dv1, equations)
+    K2 = earth_pressure_coefficient_y(K1, dv2, equations)
 
 
     β1 = equations.ϵ * cos(ζ) * K1
@@ -222,58 +281,56 @@ end
 # Calculate estimates for minimum and maximum wave speeds for HLL-type fluxes
 @inline function Trixi.max_abs_speed_naive(u_ll, u_rr, orientation::Integer,
                                            equations::SavageHutterEquations2D)
-    h_ll = waterheight(u_ll, equations)
+    h_ll, _, _, ζ_ll, dv1_ll, dv2_ll = u_ll
+    h_rr, _, _, ζ_rr, dv1_rr, dv2_rr = u_rr
     v1_ll, v2_ll = velocity(u_ll, equations)
-    h_rr = waterheight(u_rr, equations)
     v1_rr, v2_rr = velocity(u_rr, equations)
-    ζ_ll  = u_ll[4]
-    ζ_rr  = u_rr[4]
-    dv1_ll = u_ll[5]
-    dv1_rr = u_rr[5]
-    dv2_ll = u_ll[6]
-    dv2_rr = u_rr[6]
-    
-    if v1_rr - v1_ll >= 0
-        K1 = 2 * sec(equations.φ)^2 * (1 - √(max(0.0, 1 - cos(equations.φ)^2 * sec(equations.δ)^2))) - 1
-    else
-        K1 = 2 * sec(equations.φ)^2 * (1 + √(max(0.0, 1 - cos(equations.φ)^2 * sec(equations.δ)^2))) - 1
-    end
 
-    if v2_rr - v2_ll >= 0
-        K2 = 0.5 * (K1 + 1.0 - √((K1 - 1)^2 + 4 * tan(equations.δ)^2))
-    else
-        K2 = 0.5 * (K1 + 1.0 + √((K1 - 1)^2 + 4 * tan(equations.δ)^2))
-    end
+    # Active and passive earth pressure coefficients on the left and right, depending on
+    # whether the flow is contracting or expanding, consistent with `Trixi.flux`
+    K1_ll = earth_pressure_coefficient_x(dv1_ll, equations)
+    K1_rr = earth_pressure_coefficient_x(dv1_rr, equations)
+    K2_ll = earth_pressure_coefficient_y(K1_ll, dv2_ll, equations)
+    K2_rr = earth_pressure_coefficient_y(K1_rr, dv2_rr, equations)
 
-    β1 = equations.ϵ * cos((ζ_ll + ζ_rr)/2) * K1
-    β2 = equations.ϵ * cos((ζ_ll + ζ_rr)/2) * K2  
+    β1_ll = equations.ϵ * cos(ζ_ll) * K1_ll
+    β1_rr = equations.ϵ * cos(ζ_rr) * K1_rr
+    β2_ll = equations.ϵ * cos(ζ_ll) * K2_ll
+    β2_rr = equations.ϵ * cos(ζ_rr) * K2_rr
 
-    c1_ll = sqrt(β1 * h_ll)
-    c1_rr = sqrt(β1 * h_rr)
+    c1_ll = sqrt(β1_ll * h_ll)
+    c1_rr = sqrt(β1_rr * h_rr)
+    c2_ll = sqrt(β2_ll * h_ll)
+    c2_rr = sqrt(β2_rr * h_rr)
 
-    c2_ll = sqrt(β2 * h_ll)
-    c2_rr = sqrt(β2 * h_rr)
-
-    return max(max(abs(v1_ll), abs(v1_rr)) + max(c1_ll, c1_rr), max(abs(v2_ll), abs(v2_rr)) + max(c2_ll, c2_rr))
+    return max(max(abs(v1_ll), abs(v1_rr)) + max(c1_ll, c1_rr),
+               max(abs(v2_ll), abs(v2_rr)) + max(c2_ll, c2_rr))
 end
 
-@inline function source_term_sh(u, x, t, equations::SavageHutterEquations2D)
-    h = waterheight(u, equations)
-    v1, v2 = velocity(u, equations) 
-    ζ = u[4]
+@inline function (source::SourceTermSavageHutter)(u, x, t,
+                                                  equations::SavageHutterEquations2D)
+    h, h_v1, h_v2, ζ, _, _ = u
+    (; δ, threshold_desingularization) = equations
 
-    v_ges = sqrt(v1^2 + v2^2)
-    v_ges = max(v_ges, 1e-10)
+    # Desingularized velocities to avoid division by small avalanche thicknesses
+    h_sq = h^2 + max(h^2, threshold_desingularization)
+    v1 = 2 * h * h_v1 / h_sq
+    v2 = 2 * h * h_v2 / h_sq
 
-    if x[1] < 17.5 || x[1] > 21.5
-        s_x = h*sin(ζ)- h * v1/v_ges * tan(equations.δ) * max(0, cos(ζ))
-        s_y = -h*v2/v_ges*tan(equations.δ)*max(0, cos(ζ))
-    else    # add curvature term
-        s_x = h*sin(ζ)- h * v1/v_ges * tan(equations.δ) * max(0, cos(ζ) + 35/180*π/4*v1^2)
-        s_y = -h*v2/v_ges*tan(equations.δ)*max(0, cos(ζ)+ 35/180*π/4*v1^2)
-    end
+    # Regularized velocity magnitude for the direction of the friction force
+    v_norm = max(sqrt(v1^2 + v2^2), threshold_desingularization)
 
-    return(0, s_x, s_y, 0, 0, 0) 
+    κ = source.curvature(x)
+
+    # Normal pressure at the base including the curvature of the track in downslope direction
+    normal_pressure = max(0, cos(ζ) + κ * v1^2)
+
+    # Gravitational driving force and Coulomb basal friction
+    s_x = h * sin(ζ) - h * v1 / v_norm * tan(δ) * normal_pressure
+    s_y = -h * v2 / v_norm * tan(δ) * normal_pressure
+
+    z = zero(eltype(u))
+    return SVector(z, s_x, s_y, z, z, z)
 end
 
 # Helper function to extract the velocity vector from the conservative variables
@@ -322,11 +379,6 @@ end
 
 @inline function Trixi.waterheight(u, equations::SavageHutterEquations2D)
     return u[1]
-end
-
-@inline function Trixi.pressure(u, equations::SavageHutterEquations2D)
-    return Trixi.pressure(u,
-                          equations.basic_swe)
 end
 
 @inline function Trixi.waterheight_pressure(u, equations::SavageHutterEquations2D)

@@ -176,4 +176,59 @@ end
 
     return nothing
 end
+
+# Velocity desingularization for the `SavageHutterEquations1D`. Only the momentum is modified,
+# the auxiliary variables (slope angle `ζ` and velocity gradient `v_x`) are left unchanged.
+@inline function velocity_desingularization!(u, mesh::Trixi.AbstractMesh{1},
+                                             equations::SavageHutterEquations1D,
+                                             dg::DGSEM, cache)
+    Trixi.@threaded for element in eachelement(dg, cache)
+        for i in eachnode(dg)
+            h, h_v, ζ, v_x = get_node_vars(u, equations, dg, i, element)
+
+            # Apply velocity desingularization
+            h_v = h * (2 * h * h_v) /
+                  (h^2 + max(h^2, equations.threshold_desingularization))
+
+            if h <= equations.threshold_limiter
+                h = equations.threshold_limiter
+                h_v = zero(eltype(u))
+            end
+
+            set_node_vars!(u, SVector(h, h_v, ζ, v_x), equations, dg, i, element)
+        end
+    end
+
+    return nothing
+end
+
+# Velocity desingularization for the `SavageHutterEquations2D`. Only the momenta are modified,
+# the auxiliary variables (slope angle `ζ` and velocity gradients `dv1`, `dv2`) are left unchanged.
+@inline function velocity_desingularization!(u, mesh::Trixi.AbstractMesh{2},
+                                             equations::SavageHutterEquations2D,
+                                             dg::DGSEM, cache)
+    Trixi.@threaded for element in eachelement(dg, cache)
+        for j in eachnode(dg), i in eachnode(dg)
+            h, h_v1, h_v2, ζ, dv1, dv2 = get_node_vars(u, equations, dg, i, j, element)
+
+            # Apply velocity desingularization
+            h_v1 = h * (2 * h * h_v1) /
+                   (h^2 + max(h^2, equations.threshold_desingularization))
+            h_v2 = h * (2 * h * h_v2) /
+                   (h^2 + max(h^2, equations.threshold_desingularization))
+
+            if h <= equations.threshold_limiter
+                h = equations.threshold_limiter
+                h_v1 = zero(eltype(u))
+                h_v2 = zero(eltype(u))
+            end
+
+            set_node_vars!(u, SVector(h, h_v1, h_v2, ζ, dv1, dv2),
+                           equations, dg, i, j, element)
+        end
+    end
+
+    return nothing
+end
+
 end # @muladd
