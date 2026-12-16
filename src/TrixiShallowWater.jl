@@ -20,11 +20,14 @@ include("solvers/indicators.jl")
 # Export types/functions that define the public API of TrixiShallowWater.jl
 export ShallowWaterEquationsWetDry1D, ShallowWaterEquationsWetDry2D,
        ShallowWaterTwoLayerEquations1D, ShallowWaterTwoLayerEquations2D,
-       ShallowWaterMultiLayerEquations1D, ShallowWaterMultiLayerEquations2D
+       ShallowWaterMultiLayerEquations1D, ShallowWaterMultiLayerEquations2D,
+       SavageHutterEquations1D, SavageHutterEquations2D
 
 export hydrostatic_reconstruction_chen_noelle, flux_nonconservative_chen_noelle,
        min_max_speed_chen_noelle, flux_hll_chen_noelle,
        flux_ersing_etal, flux_es_ersing_etal, hydrostatic_reconstruction_ersing_etal
+
+export source_term_sh
 
 export nlayers, eachlayer
 

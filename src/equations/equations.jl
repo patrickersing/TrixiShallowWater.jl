@@ -19,6 +19,10 @@ abstract type AbstractShallowWaterMultiLayerEquations{NDIMS, NVARS, NLAYERS} <:
 include("shallow_water_multilayer_1d.jl")
 include("shallow_water_multilayer_2d.jl")
 
+include("savage_hutter_1d.jl")
+include("savage_hutter_2d.jl")
+
+
 """
     eachlayer(equations::AbstractShallowWaterMultiLayerEquations)
 

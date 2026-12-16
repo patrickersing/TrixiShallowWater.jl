@@ -12,7 +12,8 @@ function (indicator_hg::IndicatorHennemannGassnerShallowWater)(u::AbstractArray{
                                                                                 4},
                                                                mesh,
                                                                equations::Union{ShallowWaterEquationsWetDry2D,
-                                                                                ShallowWaterMultiLayerEquations2D},
+                                                                                ShallowWaterMultiLayerEquations2D,
+                                                                                SavageHutterEquations2D},
                                                                dg::DGSEM, cache;
                                                                kwargs...)
     @unpack alpha_max, alpha_min, alpha_smooth, variable = indicator_hg
